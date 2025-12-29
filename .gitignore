@@ -1,0 +1,29 @@
+# ======================
+# Python cache
+# ======================
+__pycache__/
+*.py[cod]
+
+# ======================
+# Virtual environments
+# ======================
+.venv/
+venv/
+
+# ======================
+# Data / Output files
+# ======================
+*.xlsx
+*.csv
+
+# Face data (very important)
+images/
+data/
+
+# ======================
+# OS / IDE
+# ======================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

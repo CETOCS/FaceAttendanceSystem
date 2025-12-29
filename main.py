@@ -1,0 +1,386 @@
+import cv2
+import face_recognition
+import numpy as np
+import os
+import pandas as pd
+import pygame
+import time
+from datetime import datetime
+import pickle
+
+class FaceAttendanceSystem:
+    def __init__(self):
+        # 初始化pygame
+        pygame.init()
+        
+        # 配置路径
+        self.images_path = "images"
+        self.data_path = "data"
+        self.attendance_path = "attendance"
+        
+        # 创建必要的目录
+        os.makedirs(self.images_path, exist_ok=True)
+        os.makedirs(self.data_path, exist_ok=True)
+        os.makedirs(self.attendance_path, exist_ok=True)
+        
+        # 存储已知人脸编码和姓名
+        self.known_face_encodings = []
+        self.known_face_names = []
+        
+        # 考勤记录字典 {姓名: 签到时间}
+        self.attendance_records = {}
+        
+        # 加载已保存的人脸数据
+        self.load_known_faces()
+        
+        # 创建主窗口
+        self.screen = pygame.display.set_mode((800, 600))
+        pygame.display.set_caption("人脸识别考勤系统")
+        self.clock = pygame.time.Clock()
+        
+        # 字体
+        self.font = pygame.font.Font("msyh.ttc", 24)
+        self.title_font = pygame.font.Font("msyh.ttc", 36)
+        
+        # 状态
+        self.mode = "main"  # main, register, recognize
+        self.register_name = ""
+        self.register_count = 0
+        self.cap = None
+        self.recognizing = False
+        
+    def load_known_faces(self):
+        """从文件加载已知的人脸编码和姓名"""
+        face_data_path = os.path.join(self.data_path, "face_data.pkl")
+        if os.path.exists(face_data_path):
+            with open(face_data_path, 'rb') as f:
+                data = pickle.load(f)
+                self.known_face_encodings = data['encodings']
+                self.known_face_names = data['names']
+    
+    def save_known_faces(self):
+        """保存人脸编码和姓名到文件"""
+        face_data_path = os.path.join(self.data_path, "face_data.pkl")
+        with open(face_data_path, 'wb') as f:
+            pickle.dump({
+                'encodings': self.known_face_encodings,
+                'names': self.known_face_names
+            }, f)
+    
+    def register_face(self, name):
+        """注册新的人脸"""
+        if self.cap is None:
+            self.cap = cv2.VideoCapture(0)
+        
+        ret, frame = self.cap.read()
+        if not ret:
+            return False, "无法获取摄像头画面"
+        
+        # 查找人脸
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        face_locations = face_recognition.face_locations(rgb_frame)
+        face_encodings = face_recognition.face_encodings(rgb_frame, face_locations)
+        
+        if len(face_encodings) == 1:
+            # 保存人脸编码和姓名
+            self.known_face_encodings.append(face_encodings[0])
+            self.known_face_names.append(name)
+            
+            # 保存到文件
+            face_image_path = os.path.join(self.images_path, f"{name}_{self.register_count}.jpg")
+            cv2.imwrite(face_image_path, frame)
+            
+            self.register_count += 1
+            self.save_known_faces()
+            
+            if self.register_count >= 3:  # 注册3张图片后完成
+                self.register_count = 0
+                return True, f"成功注册{name}的人脸信息"
+            else:
+                return True, f"已保存{name}的第{self.register_count}张照片，还需{3-self.register_count}张"
+        elif len(face_encodings) == 0:
+            return False, "未检测到人脸，请调整位置"
+        else:
+            return False, "检测到多张人脸，请确保只有一个人"
+    
+    def recognize_faces(self):
+        """识别人脸并记录考勤"""
+        if self.cap is None:
+            self.cap = cv2.VideoCapture(0)
+        
+        ret, frame = self.cap.read()
+        if not ret:
+            return [], []
+        
+        # 调整图像大小以提高处理速度
+        small_frame = cv2.resize(frame, (0, 0), fx=0.25, fy=0.25)
+        rgb_small_frame = cv2.cvtColor(small_frame, cv2.COLOR_BGR2RGB)
+        
+        # 查找人脸
+        face_locations = face_recognition.face_locations(rgb_small_frame)
+        face_encodings = face_recognition.face_encodings(rgb_small_frame, face_locations)
+        
+        recognized_names = []
+        for face_encoding in face_encodings:
+            # 比较人脸
+            matches = face_recognition.compare_faces(self.known_face_encodings, face_encoding)
+            name = "未知"
+            
+            # 计算人脸距离
+            face_distances = face_recognition.face_distance(self.known_face_encodings, face_encoding)
+            
+            if len(face_distances) > 0:
+                best_match_index = np.argmin(face_distances)
+                if matches[best_match_index]:
+                    name = self.known_face_names[best_match_index]
+                    
+                    # 记录考勤（只记录首次识别）
+                    if name not in self.attendance_records:
+                        current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                        self.attendance_records[name] = current_time
+                        print(f"考勤记录: {name} 在 {current_time} 签到")
+            
+            recognized_names.append(name)
+        
+        return recognized_names, frame
+    
+    def save_attendance_to_excel(self):
+        """保存考勤记录到Excel文件"""
+        if not self.attendance_records:
+            print("没有考勤记录可保存")
+            return None
+        
+        # 准备数据
+        names = list(self.attendance_records.keys())
+        times = list(self.attendance_records.values())
+        
+        df = pd.DataFrame({
+            '姓名': names,
+            '签到时间': times
+        })
+        
+        # 保存到Excel文件
+        excel_path = os.path.join(self.attendance_path, f"考勤记录_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        df.to_excel(excel_path, index=False)
+        
+        print(f"考勤记录已保存到: {excel_path}")
+        return excel_path
+    
+    def draw_main_menu(self):
+        """绘制主菜单"""
+        self.screen.fill((240, 240, 240))
+        
+        # 标题
+        title = self.title_font.render("人脸识别考勤系统", True, (0, 0, 0))
+        self.screen.blit(title, (800//2 - title.get_width()//2, 50))
+        
+        # 按钮
+        button_width, button_height = 200, 50
+        button_y_start = 200
+        button_spacing = 20
+        
+        # 注册人脸按钮
+        register_button = pygame.Rect(800//2 - button_width//2, button_y_start, button_width, button_height)
+        pygame.draw.rect(self.screen, (0, 100, 200), register_button)
+        register_text = self.font.render("注册人脸", True, (255, 255, 255))
+        self.screen.blit(register_text, (800//2 - register_text.get_width()//2, 
+                                         button_y_start + button_height//2 - register_text.get_height()//2))
+        
+        # 开始考勤按钮
+        recognize_button = pygame.Rect(800//2 - button_width//2, button_y_start + button_height + button_spacing, button_width, button_height)
+        pygame.draw.rect(self.screen, (0, 150, 0), recognize_button)
+        recognize_text = self.font.render("开始考勤识别", True, (255, 255, 255))
+        self.screen.blit(recognize_text, (800//2 - recognize_text.get_width()//2, 
+                                          button_y_start + button_height + button_spacing + button_height//2 - recognize_text.get_height()//2))
+        
+        # 生成考勤表按钮
+        excel_button = pygame.Rect(800//2 - button_width//2, button_y_start + 2*(button_height + button_spacing), button_width, button_height)
+        pygame.draw.rect(self.screen, (200, 100, 0), excel_button)
+        excel_text = self.font.render("生成考勤表", True, (255, 255, 255))
+        self.screen.blit(excel_text, (800//2 - excel_text.get_width()//2, 
+                                      button_y_start + 2*(button_height + button_spacing) + button_height//2 - excel_text.get_height()//2))
+        
+        # 显示已注册人数
+        registered_count = len(set(self.known_face_names))  # 使用set去重
+        count_text = self.font.render(f"已注册人数: {registered_count}", True, (0, 0, 0))
+        self.screen.blit(count_text, (50, 500))
+        
+        # 考勤人数
+        attendance_count = len(self.attendance_records)
+        attendance_text = self.font.render(f"已签到人数: {attendance_count}", True, (0, 0, 0))
+        self.screen.blit(attendance_text, (50, 530))
+        
+        # 显示当前考勤列表
+        """
+        y_pos = 200
+        for name, time_str in self.attendance_records.items():
+            record_text = self.font.render(f"{name}: {time_str}", True, (0, 100, 0))
+            self.screen.blit(record_text, (500, y_pos))
+            y_pos += 30
+        """
+        
+        return register_button, recognize_button, excel_button
+    
+    def draw_register_screen(self):
+        """绘制注册界面"""
+        self.screen.fill((240, 240, 240))
+        
+        title = self.title_font.render("人脸注册", True, (0, 0, 0))
+        screen_width = self.screen.get_width()
+        self.screen.blit(title, (screen_width//2 - title.get_width()//2, 50))
+        
+        # 显示输入框
+        input_box = pygame.Rect(250, 150, 300, 40)
+        # pygame.draw.rect(self.screen, (255, 255, 255), input_box, 2)
+        pygame.draw.rect(self.screen, (255, 255, 255), input_box)
+        pygame.draw.rect(self.screen, (0, 0, 0), input_box, 2)
+        
+        name_text = self.font.render(self.register_name, True, (0, 0, 0))
+        self.screen.blit(name_text, (input_box.x + 5, input_box.y + 10))
+        
+        # 输入提示
+        prompt_text = self.font.render("请输入姓名:", True, (0, 0, 0))
+        self.screen.blit(prompt_text, (input_box.x - 150, input_box.y))
+        
+        # 按钮
+        button_width, button_height = 100, 40
+        capture_button = pygame.Rect(350, 220, button_width, button_height)
+        pygame.draw.rect(self.screen, (0, 150, 0), capture_button)
+        capture_text = self.font.render("拍照", True, (255, 255, 255))
+        self.screen.blit(capture_text, (capture_button.x + button_width//2 - capture_text.get_width()//2, 
+                                        capture_button.y + button_height//2 - capture_text.get_height()//2))
+        
+        back_button = pygame.Rect(350, 280, button_width, button_height)
+        pygame.draw.rect(self.screen, (150, 0, 0), back_button)
+        back_text = self.font.render("返回", True, (255, 255, 255))
+        self.screen.blit(back_text, (back_button.x + back_button.width//2 - back_text.get_width()//2, 
+                                     back_button.y + back_button.height//2 - back_text.get_height()//2))
+        
+        # 显示状态信息
+        status_y = 350
+        if self.register_count > 0:
+            status_text = self.font.render(f"已保存 {self.register_count}/3 张照片", True, (0, 100, 0))
+            self.screen.blit(status_text, (800//2 - status_text.get_width()//2, status_y))
+        
+        return input_box, capture_button, back_button
+    
+    def draw_recognize_screen(self):
+        """绘制识别界面"""
+        self.screen.fill((240, 240, 240))
+        
+        title = self.title_font.render("考勤识别中...", True, (0, 0, 0))
+        self.screen.blit(title, (800//2 - title.get_width()//2, 50))
+        
+        # 显示当前考勤列表
+        y_pos = 100
+        for name, time_str in self.attendance_records.items():
+            record_text = self.font.render(f"{name}: {time_str}", True, (0, 100, 0))
+            self.screen.blit(record_text, (50, y_pos))
+            y_pos += 30
+        
+        # 提示文字
+        hint_text = self.font.render("摄像头正在识别中...", True, (0, 0, 0))
+        self.screen.blit(hint_text, (800//2 - hint_text.get_width()//2, 300))
+        
+        # 停止按钮
+        button_width, button_height = 100, 40
+        stop_button = pygame.Rect(350, 520, button_width, button_height)
+        pygame.draw.rect(self.screen, (150, 0, 0), stop_button)
+        stop_text = self.font.render("停止", True, (255, 255, 255))
+        self.screen.blit(stop_text, (stop_button.x + button_width//2 - stop_text.get_width()//2, 
+                                     stop_button.y + button_height//2 - stop_text.get_height()//2))
+        
+        return stop_button
+    
+    def run(self):
+        """运行主程序"""
+        running = True
+        
+        while running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                
+                if event.type == pygame.MOUSEBUTTONDOWN:
+                    if self.mode == "main":
+                        register_button, recognize_button, excel_button = self.draw_main_menu()
+                        
+                        if register_button.collidepoint(event.pos):
+                            self.mode = "register"
+                            self.register_name = ""
+                        elif recognize_button.collidepoint(event.pos):
+                            self.mode = "recognize"
+                            self.recognizing = True
+                        elif excel_button.collidepoint(event.pos):
+                            self.save_attendance_to_excel()
+                    
+                    elif self.mode == "register":
+                        input_box, capture_button, back_button = self.draw_register_screen()
+                        
+                        if input_box.collidepoint(event.pos):
+                            # 这里简化处理，实际应处理文本选择
+                            pass
+                        elif capture_button.collidepoint(event.pos):
+                            if self.register_name.strip() != "":
+                                success, message = self.register_face(self.register_name)
+                                print(message)  # 在控制台输出信息
+                        elif back_button.collidepoint(event.pos):
+                            self.mode = "main"
+                            self.register_count = 0  # 重置计数器
+                    
+                    elif self.mode == "recognize":
+                        stop_button = self.draw_recognize_screen()
+                        
+                        if stop_button.collidepoint(event.pos):
+                            self.recognizing = False
+                            self.mode = "main"
+                            if self.cap:
+                                self.cap.release()
+                                self.cap = None
+                                
+                if event.type == pygame.KEYDOWN:
+                    if self.mode == "register":
+                        if event.key == pygame.K_BACKSPACE:
+                            self.register_name = self.register_name[:-1]
+                        elif event.key == pygame.K_RETURN:
+                            if self.register_name.strip() != "":
+                                success, message = self.register_face(self.register_name)
+                                print(message)
+                        elif event.key == pygame.K_ESCAPE:
+                            self.mode = "main"
+                            self.register_count = 0  # 重置计数器
+                        else:
+                            # 添加输入字符
+                            if len(self.register_name) < 20:  # 限制长度
+                                self.register_name += event.unicode
+            
+            # 处理实时识别
+            if self.mode == "recognize" and self.recognizing:
+                recognized_names, frame = self.recognize_faces()
+                
+                # 在控制台输出识别结果
+                if recognized_names:
+                    for name in recognized_names:
+                        if name != "未知":
+                            print(f"识别到: {name}")
+            
+            # 绘制界面
+            if self.mode == "main":
+                self.draw_main_menu()
+            elif self.mode == "register":
+                self.draw_register_screen()
+            elif self.mode == "recognize":
+                self.draw_recognize_screen()
+            
+            pygame.display.flip()
+            self.clock.tick(30)
+        
+        # 退出时释放资源
+        if self.cap:
+            self.cap.release()
+        pygame.quit()
+
+
+if __name__ == "__main__":
+    system = FaceAttendanceSystem()
+    system.run()
