@@ -11,8 +11,7 @@
 
 ## 系统要求
 
-- Python 3.6+
-- Windows 10/11 (支持其他系统但可能需要调整)
+- **Python 3.10**(3.11及以上不支持face-recognition)
 
 ## 安装依赖
 
@@ -25,8 +24,8 @@ pip install opencv-python face-recognition numpy pandas pygame pillow
 > **注意**：`face-recognition` 依赖于 `dlib` 库，这可能需要预安装C++编译器和CMake工具。
 
 ### Windows用户安装说明
-1. 先安装CMake: https://cmake.org/download/
-2. 安装Microsoft C++ Build Tools
+1. 先安装CMake: https://cmake.org/download/ ，安装时请确保选择 "Add CMake to system PATH" 选项
+2. 安装Microsoft C++ Build Tools，勾选使用C++的桌面开发、MSVC v143、Windows 10 / 11 SDK
 3. 然后运行上面的pip命令
 
 ### 替代安装方法
@@ -66,12 +65,14 @@ pip install face-recognition
 FaceAttendanceSystem/
 ├── main.py              # 主程序
 ├── requirements.txt     # 依赖列表
-├── INSTALL.md          # 详细安装说明
-├── test_system.py      # 依赖测试脚本
-├── README.md           # 本文件
-├── images/             # 存储注册的人脸图片
-├── data/               # 存储人脸编码数据
-└── attendance/         # 存储考勤记录Excel文件
+├── INSTALL.md           # 详细安装说明
+├── test_system.py       # 依赖测试脚本
+├── README.md            # 本文件
+├── .gitignore/          # 提交git时忽略的文件
+├── mshl.ttc/            # 微软雅黑字体
+├── images/              # 存储注册的人脸图片
+├── data/                # 存储人脸编码数据
+└── attendance/          # 存储考勤记录Excel文件
 ```
 
 ## 工作原理
