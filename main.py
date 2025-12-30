@@ -1,3 +1,5 @@
+import string
+
 import cv2
 import face_recognition
 import numpy as np
@@ -7,12 +9,14 @@ import pygame
 import time
 from datetime import datetime
 import pickle
+import string
 
 class FaceAttendanceSystem:
     def __init__(self):
         # 初始化pygame
         pygame.init()
-        
+        pygame.key.set_repeat(400, 50)
+
         # 配置路径
         self.images_path = "images"
         self.data_path = "data"
@@ -48,6 +52,11 @@ class FaceAttendanceSystem:
         self.register_count = 0
         self.cap = None
         self.recognizing = False
+
+        # 输入框状态
+        self.input_active = False
+        self.cursor_visible = True
+        self.cursor_timer = 0
         
     def load_known_faces(self):
         """从文件加载已知的人脸编码和姓名"""
@@ -67,8 +76,9 @@ class FaceAttendanceSystem:
                 'names': self.known_face_names
             }, f)
     
+    """
     def register_face(self, name):
-        """注册新的人脸"""
+        注册新的人脸
         if self.cap is None:
             self.cap = cv2.VideoCapture(0)
         
@@ -102,7 +112,42 @@ class FaceAttendanceSystem:
             return False, "未检测到人脸，请调整位置"
         else:
             return False, "检测到多张人脸，请确保只有一个人"
-    
+    """
+
+    def register_face(self, name):
+        if self.cap is None:
+            self.cap = cv2.VideoCapture(0)
+
+        ret, frame = self.cap.read()
+        if not ret:
+            return False, "无法获取摄像头画面"
+
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        face_locations = face_recognition.face_locations(rgb_frame)
+        face_encodings = face_recognition.face_encodings(rgb_frame, face_locations)
+
+        if len(face_encodings) != 1:
+            return False, "请确保画面中只有一张人脸"
+
+        self.known_face_encodings.append(face_encodings[0])
+        self.known_face_names.append(name)
+
+        face_image_path = os.path.join(
+            self.images_path, f"{name}_{self.register_count}.jpg"
+        )
+        cv2.imwrite(face_image_path, frame)
+
+        self.register_count += 1
+        self.save_known_faces()
+
+        if self.register_count >= 3:
+            self.register_count = 0
+            self.cap.release()
+            self.cap = None
+            return True, f"{name} 注册完成"
+
+        return True, f"已采集 {self.register_count}/3"
+
     def recognize_faces(self):
         """识别人脸并记录考勤"""
         if self.cap is None:
@@ -235,9 +280,24 @@ class FaceAttendanceSystem:
         pygame.draw.rect(self.screen, (255, 255, 255), input_box)
         pygame.draw.rect(self.screen, (0, 0, 0), input_box, 2)
         
-        name_text = self.font.render(self.register_name, True, (0, 0, 0))
-        self.screen.blit(name_text, (input_box.x + 5, input_box.y + 10))
-        
+        name_surface = self.font.render(self.register_name, True, (0, 0, 0))
+
+        text_x = input_box.x + 5
+        text_y = input_box.centery - name_surface.get_height() // 2
+
+        self.screen.blit(name_surface, (text_x, text_y))
+
+        if self.input_active and self.cursor_visible:
+            cursor_x = text_x + name_surface.get_width() + 2
+            cursor_y = text_y
+            cursor_height = name_surface.get_height()
+            pygame.draw.line(
+                self.screen,
+                (0, 0, 0),
+                (cursor_x, cursor_y),
+                (cursor_x, cursor_y + cursor_height),
+                2
+            )
         # 输入提示
         prompt_text = self.font.render("请输入姓名:", True, (0, 0, 0))
         self.screen.blit(prompt_text, (input_box.x - 150, input_box.y))
@@ -319,8 +379,10 @@ class FaceAttendanceSystem:
                         
                         if input_box.collidepoint(event.pos):
                             # 这里简化处理，实际应处理文本选择
-                            pass
-                        elif capture_button.collidepoint(event.pos):
+                            self.input_active = True
+                        else:
+                            self.input_active = False
+                        if capture_button.collidepoint(event.pos):
                             if self.register_name.strip() != "":
                                 success, message = self.register_face(self.register_name)
                                 print(message)  # 在控制台输出信息
@@ -339,20 +401,25 @@ class FaceAttendanceSystem:
                                 self.cap = None
                                 
                 if event.type == pygame.KEYDOWN:
-                    if self.mode == "register":
+                    if self.mode == "register" and self.input_active:
                         if event.key == pygame.K_BACKSPACE:
                             self.register_name = self.register_name[:-1]
                         elif event.key == pygame.K_RETURN:
+                            self.input_active = False
+                            """
                             if self.register_name.strip() != "":
                                 success, message = self.register_face(self.register_name)
                                 print(message)
                         elif event.key == pygame.K_ESCAPE:
                             self.mode = "main"
                             self.register_count = 0  # 重置计数器
+                            """
                         else:
                             # 添加输入字符
                             if len(self.register_name) < 20:  # 限制长度
-                                self.register_name += event.unicode
+                                if event.unicode in string.ascii_letters + string.digits + "_":
+                                    # if event.unicode.isascii and event.unicode.isprintable():
+                                    self.register_name += event.unicode
             
             # 处理实时识别
             if self.mode == "recognize" and self.recognizing:
@@ -374,7 +441,13 @@ class FaceAttendanceSystem:
             
             pygame.display.flip()
             self.clock.tick(30)
-        
+
+            # 光标闪烁计时
+            self.cursor_timer += self.clock.get_time()
+            if self.cursor_timer >= 500:
+                self.cursor_visible = not self.cursor_visible
+                self.cursor_timer = 0
+
         # 退出时释放资源
         if self.cap:
             self.cap.release()
