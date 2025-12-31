@@ -10,7 +10,7 @@ import pickle
 
 class FaceAttendanceSystem:
     def __init__(self):
-        # 初始化pygame
+        # 初始化pygame和部分代码参数
         self.delete_input_name = ""
         self._temp_image_paths = []
         self._temp_encodings = []
