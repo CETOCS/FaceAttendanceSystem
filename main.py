@@ -8,23 +8,11 @@ import time
 from datetime import datetime
 import pickle
 
+
 class FaceAttendanceSystem:
     def __init__(self):
         # 初始化pygame
-        self.delete_input_name = ""
-        self._temp_image_paths = []
-        self._temp_encodings = []
-        self.register_count = 0
-        self.face_locations = None
         pygame.init()
-        pygame.key.set_repeat(400, 50)
-        self.current_camera_frame = None
-        self.current_frame = None
-        self.face_locations = []
-        self.recognized_names = []
-        self.scroll_y = 0  # 滚动偏移量
-        self.scroll_speed = 30  # 每次滚动的像素
-        self.attendance_rect = pygame.Rect(600, 120, 180, 300)  # 显示考勤的窗口区域
 
         # 配置路径
         self.images_path = "images"
@@ -57,7 +45,10 @@ class FaceAttendanceSystem:
         self.screen = pygame.display.set_mode((800, 600))
         pygame.display.set_caption("人脸识别考勤系统")
         self.clock = pygame.time.Clock()
-        
+
+        # 人脸阈值
+        self.face_distance_threshold = 0.45
+
         # 字体
         self.font = pygame.font.Font("msyh.ttc", 24)
         self.title_font = pygame.font.Font("msyh.ttc", 36)
@@ -68,6 +59,18 @@ class FaceAttendanceSystem:
         self.register_count = 0
         self.cap = None
         self.recognizing = False
+        self.current_camera_frame = None
+        self.current_frame = None
+        self.delete_input_name = ""
+        self._temp_image_paths = []
+        self._temp_encodings = []
+        self.face_locations = None
+        pygame.key.set_repeat(400, 50)
+        self.face_locations = []
+        self.recognized_names = []
+        self.scroll_y = 0  # 滚动偏移量
+        self.scroll_speed = 30  # 每次滚动的像素
+        self.attendance_rect = pygame.Rect(600, 120, 180, 300)  # 显示考勤的窗口区域
 
         # 输入框状态
         self.input_active = False
@@ -114,7 +117,7 @@ class FaceAttendanceSystem:
                 self.known_face_encodings,
                 face_encodings[0]
             )
-            if np.min(distances) < 0.45:  # 阈值可调
+            if np.min(distances) < self.face_distance_threshold:  # 阈值可调
                 return False, "该人脸已注册过，请勿重复注册"
 
         # 保存照片
@@ -163,7 +166,7 @@ class FaceAttendanceSystem:
 
         ret, frame = self.cap.read()
         if not ret:
-            return [], []
+            return [], [], None
         
         # 调整图像大小以提高处理速度
         small_frame = cv2.resize(frame, (0, 0), fx=0.25, fy=0.25)
@@ -525,6 +528,8 @@ class FaceAttendanceSystem:
         while running:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
+                    if self.mode == "register":
+                        self.cancel_registration()
                     running = False
 
                 if event.type == pygame.MOUSEBUTTONDOWN:
@@ -576,6 +581,8 @@ class FaceAttendanceSystem:
                                 success, message = self.register_face(self.register_name)
                                 print(message)  # 在控制台输出信息
                         elif back_button.collidepoint(event.pos):
+                            self.cancel_registration()
+
                             self.mode = "main"
                             self.register_count = 0  # 重置计数器
                     
